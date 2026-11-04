@@ -2747,6 +2747,15 @@ def price_extras(extra_services, hours=HOURS_PER_MONTH):
                 name = "Oracle Integration Cloud - " + ("Enterprise" if enterprise else "Standard")
                 sku = "B89640" if enterprise else "B89639"
                 rate = OIC_ENT_RATE if enterprise else OIC_STD_RATE
+            elif cid == "sqllic":
+                # The headline SKU must follow the selected edition too. Otherwise the
+                # primary-SKU fallback below inserts an Enterprise line alongside the
+                # Standard/Express breakdown, and formula-based exports bill both.
+                edition = str(values.get("edition") or "enterprise").lower()
+                name = "Microsoft SQL " + edition.title() + " (license-included)"
+                sku = {"enterprise": "B91372", "standard": "B91373",
+                       "express": "SQL-EXPRESS"}.get(edition, "B91372")
+                rate = {"enterprise": SQL_ENT_RATE, "standard": SQL_STD_RATE}.get(edition, 0.0)
             elif cid == "fastconnect":
                 speed = str(values.get("speed") or "10G").upper()
                 speed = speed if speed in FASTCONNECT_SPEED_RATES else "10G"
@@ -2813,13 +2822,17 @@ def price_extras(extra_services, hours=HOURS_PER_MONTH):
             skus = [{"sku": sku, "desc": name, "qty": round(qty, 4), "rate": rate,
                      "hours": hours_used, "monthly": round(monthly, 2)}]
         if sku and not any(line.get("sku") == sku for line in skus):
+            # Preserve the primary SKU in the paper trail without creating billed
+            # usage. Its actual charge is absent (free allowance or another selected
+            # meter); exporters recompute qty * hours * rate instead of trusting $0.
             skus.insert(
                 0,
-                {"sku": sku, "desc": name, "qty": round(qty, 4), "rate": rate,
+                {"sku": sku, "desc": name, "qty": 0.0, "rate": rate,
                  "hours": hours_used, "monthly": 0.0},
             )
         if not skus:
-            skus = [{"sku": sku or "N/A", "desc": name, "qty": round(qty, 4),
+            skus = [{"sku": sku or "N/A", "desc": name,
+                     "qty": round(qty, 4) if monthly else 0.0,
                      "rate": rate, "hours": hours_used, "monthly": round(monthly, 2)}]
         out.append({"name": name, "group": group, "sku": sku, "unit": unit,
                     "monthly": round(monthly, 2), "sizing": sizing, "thirdParty": third,
